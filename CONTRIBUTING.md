@@ -4,7 +4,7 @@ Thank you for your interest in contributing to CanvasMapper! 🎉
 
 ## Project Status
 
-This project is in **alpha** stage. The API is not stable and may change without notice.
+This project is **stable** (1.x). The public API follows Semantic Versioning: breaking changes only land in a major release, features in a minor, fixes in a patch. The bundle-size badge in the README reflects the measured gzip size.
 
 ## 📋 How to Contribute
 
@@ -50,6 +50,9 @@ npm run test
 
 # Build the library
 npm run build
+
+# Gzip size + budget gate
+npm run size
 ```
 
 ## 📝 Commit Message Format
@@ -84,7 +87,7 @@ perf(markers): optimize viewport culling
 
 - Write unit tests for new features
 - Run `npm run test` before committing
-- Make sure `npm run lint` passes
+- Make sure `npm run check` passes (lint + format + build + size gate)
 
 ## 🤝 Code of Conduct
 
