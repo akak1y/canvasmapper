@@ -42,6 +42,16 @@ export const DEFAULT_CONTROLS_CSS = `
         height: var(--cm-btn-size-touch, 44px);
     }
 }
+:where(.cm-attribution) {
+    position: absolute; bottom: 0; right: 0; z-index: 9;
+    margin: 6px 8px; padding: 2px 6px;
+    font: 11px/1.4 system-ui, sans-serif;
+    color: var(--cm-attr-color, #8b98a5);
+    background: var(--cm-attr-bg, rgba(15, 20, 32, 0.7));
+    border-radius: 4px;
+}
+:where(.cm-attribution a) { color: var(--cm-attr-link, #7fd1ff); }
+:where(.cm-attribution--left) { right: auto; left: 0; }
 `;
 
 /** Inject once per page (multiple maps share one style tag) */

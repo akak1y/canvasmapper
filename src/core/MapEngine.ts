@@ -1,6 +1,7 @@
 import { InputController } from '../input/InputController';
 import type { Point } from '../types';
 import { clamp } from '../utils/math';
+import { clampViewToBounds, type WorldBounds } from '../utils/bounds';
 import { Camera, type ViewState } from './Camera';
 import { EventEmitter } from './EventEmitter';
 import { Renderer } from './Renderer';
@@ -29,6 +30,14 @@ export interface MapEngineOptions {
     source?: TileSource;
     /** Zoom/reset buttons: false to disable, or an options object */
     controls?: boolean | ControlsOptions;
+    /** World rectangle the viewport may never leave (world units) */
+    maxBounds?: WorldBounds;
+    /** false = crisp nearest-neighbour scaling for pixel-art maps. Default: true */
+    tileSmoothing?: boolean;
+    /** Arrow keys pan, +/- zoom, Home resets. Default: true */
+    keyboard?: boolean;
+    /** Overrides source.attribution for the attribution control */
+    attribution?: string;
 }
 
 interface ResolvedOptions {
@@ -38,7 +47,12 @@ interface ResolvedOptions {
     maxZoom: number;
     smoothZoom: boolean;
     zoomStep: number;
+    maxBounds: WorldBounds | null;
+    tileSmoothing: boolean;
+    keyboard: boolean;
 }
+
+const END_EVENT_DELAY = 150;
 
 /**
  * Main entry point of CanvasMapper.
@@ -53,7 +67,7 @@ export class MapEngine extends EventEmitter {
     private readonly tiles: TileManager;
     private readonly controls: Controls | null;
     private readonly layers = new LayerManager();
-    /** Vector layers shared with the renderer by reference — additions sort in place. */
+    /** Vector layers shared with the renderer by reference - additions sort in place. */
     private readonly vectors: VectorLayer[] = [];
     private homeView: ViewState = { x: 0, y: 0, zoom: 0 };
 
@@ -64,6 +78,12 @@ export class MapEngine extends EventEmitter {
     private zoomAnchor: Point;
     private inertia: Point | null = null;
 
+    private moveEndTimer = 0;
+    private zoomEndTimer = 0;
+    private lastZoomEnd: number;
+    private reducedMotion = false;
+    private motionQuery: MediaQueryList | null = null;
+
     constructor(container: HTMLElement, options: MapEngineOptions = {}) {
         super();
         this.options = {
@@ -73,6 +93,9 @@ export class MapEngine extends EventEmitter {
             maxZoom: options.maxZoom ?? 18,
             smoothZoom: options.zoom?.smooth ?? true,
             zoomStep: options.zoom?.step ?? 1,
+            maxBounds: options.maxBounds ?? null,
+            tileSmoothing: options.tileSmoothing ?? true,
+            keyboard: options.keyboard ?? true,
         };
 
         this.viewport = new Viewport(container);
@@ -87,10 +110,24 @@ export class MapEngine extends EventEmitter {
         this.layers.onRequestRedraw = () => {
             this.dirty = true;
         };
-        // Pass the SAME vectors array to the renderer — later additions are seen automatically.
+        // Pass the SAME vectors array to the renderer - later additions are seen automatically.
         this.renderer = new Renderer(this.viewport, this.camera, this.tiles, this.layers, this.vectors);
+        this.renderer.tileSmoothing = this.options.tileSmoothing;
         this.targetZoom = this.camera.getViewState().zoom;
+        this.lastZoomEnd = this.targetZoom;
         this.zoomAnchor = this.center();
+
+        // Respect the OS-level motion preference: no easing, no inertia.
+        if (typeof matchMedia === 'function') {
+            this.motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+            this.reducedMotion = this.motionQuery.matches;
+            this.motionQuery.addEventListener('change', this.onMotionChange);
+        }
+
+        if (this.options.keyboard) {
+            this.viewport.canvas.tabIndex = 0;
+            this.viewport.canvas.addEventListener('keydown', this.onKey);
+        }
 
         this.input = new InputController(this.viewport.canvas, {
             onPanStart: () => {
@@ -98,10 +135,11 @@ export class MapEngine extends EventEmitter {
             },
             onPan: (dx, dy) => {
                 this.camera.panByScreen(dx, dy);
+                this.applyBounds();
                 this.dirty = true;
             },
             onPanEnd: (velocity) => {
-                if (Math.hypot(velocity.x, velocity.y) > 0.05) this.inertia = velocity;
+                if (!this.reducedMotion && Math.hypot(velocity.x, velocity.y) > 0.05) this.inertia = velocity;
             },
             onZoom: (delta, anchor) => this.applyZoom(delta, anchor),
             onTap: (screen) => {
@@ -129,9 +167,11 @@ export class MapEngine extends EventEmitter {
         });
         const controlsRaw = options.controls ?? true;
         const controlsOptions: ControlsOptions = typeof controlsRaw === 'boolean' ? { enabled: controlsRaw } : controlsRaw;
-        this.controls = controlsOptions.enabled === false ? null : new Controls(this, container, controlsOptions);
+        const attribution = controlsOptions.attribution ?? options.attribution ?? source.attribution;
+        this.controls = controlsOptions.enabled === false ? null : new Controls(this, container, { ...controlsOptions, attribution });
 
         this.viewport.onResize = () => {
+            this.applyBounds();
             this.dirty = true;
         };
         this.raf = requestAnimationFrame(this.frame);
@@ -146,6 +186,7 @@ export class MapEngine extends EventEmitter {
         this.camera.setViewState(state);
         if (state.zoom !== undefined) this.targetZoom = this.camera.getViewState().zoom;
         this.zoomAnchor = this.center();
+        this.applyBounds();
         this.dirty = true;
         this.homeView = this.camera.getViewState();
     }
@@ -175,9 +216,30 @@ export class MapEngine extends EventEmitter {
         return this.camera.screenToWorld(point, this.viewport.size);
     }
 
+    /**
+     * PNG data URL of the current frame.
+     * Returns null (with a warning) when cross-origin tiles taint the canvas:
+     * use a CORS-enabled tile server plus UrlTileSource crossOrigin option.
+     */
+    snapshot(): string | null {
+        try {
+            this.renderer.render();
+            return this.viewport.canvas.toDataURL('image/png');
+        } catch {
+            console.warn(
+                'CanvasMapper: snapshot blocked by cross-origin tiles. ' + 'Use CORS-enabled tiles and set crossOrigin on the source.'
+            );
+            return null;
+        }
+    }
+
     destroy(): void {
         cancelAnimationFrame(this.raf);
+        clearTimeout(this.moveEndTimer);
+        clearTimeout(this.zoomEndTimer);
         this.input.destroy();
+        this.viewport.canvas.removeEventListener('keydown', this.onKey);
+        this.motionQuery?.removeEventListener('change', this.onMotionChange);
         this.viewport.destroy();
         this.controls?.destroy();
     }
@@ -204,15 +266,77 @@ export class MapEngine extends EventEmitter {
         return { x: size.width / 2, y: size.height / 2 };
     }
 
+    private applyBounds(): void {
+        if (!this.options.maxBounds) return;
+        const s = this.camera.getViewState();
+        const c = clampViewToBounds(s, this.viewport.size, this.options.maxBounds);
+        if (c.x !== s.x || c.y !== s.y) this.camera.setViewState({ x: c.x, y: c.y });
+    }
+
+    private onMotionChange = (e: MediaQueryListEvent): void => {
+        this.reducedMotion = e.matches;
+        if (e.matches) this.inertia = null;
+        this.dirty = true;
+    };
+
+    private onKey = (e: KeyboardEvent): void => {
+        const step = e.shiftKey ? 240 : 80;
+        switch (e.key) {
+            case 'ArrowLeft':
+                this.camera.panByScreen(step, 0);
+                break;
+            case 'ArrowRight':
+                this.camera.panByScreen(-step, 0);
+                break;
+            case 'ArrowUp':
+                this.camera.panByScreen(0, step);
+                break;
+            case 'ArrowDown':
+                this.camera.panByScreen(0, -step);
+                break;
+            case '+':
+            case '=':
+                this.zoomIn();
+                break;
+            case '-':
+            case '_':
+                this.zoomOut();
+                break;
+            case 'Home':
+                this.resetView();
+                break;
+            default:
+                return;
+        }
+        e.preventDefault();
+        this.applyBounds();
+        this.dirty = true;
+    };
+
     private applyZoom(delta: number, anchor: Point): void {
         this.zoomAnchor = anchor;
         const next = clamp(this.targetZoom + delta, this.options.minZoom, this.options.maxZoom);
         this.targetZoom = next;
-        if (!this.options.smoothZoom) {
+        if (!this.options.smoothZoom || this.reducedMotion) {
             this.camera.zoomAt(anchor, this.viewport.size, next);
+            this.applyBounds();
             this.dirty = true;
         }
         // smooth mode: the render loop eases towards targetZoom itself
+    }
+
+    /** Debounced moveend/zoomend: fired once the view settles for 150ms */
+    private scheduleEndEvents(): void {
+        clearTimeout(this.moveEndTimer);
+        this.moveEndTimer = window.setTimeout(() => this.emit('moveend', this.getView()), END_EVENT_DELAY);
+        const zoom = this.camera.getViewState().zoom;
+        if (zoom !== this.lastZoomEnd) {
+            clearTimeout(this.zoomEndTimer);
+            this.zoomEndTimer = window.setTimeout(() => {
+                this.lastZoomEnd = this.camera.getViewState().zoom;
+                this.emit('zoomend', this.getView());
+            }, END_EVENT_DELAY);
+        }
     }
 
     /** The heartbeat: rAF loop with dirty flag, smooth zoom and inertia */
@@ -243,9 +367,11 @@ export class MapEngine extends EventEmitter {
         }
 
         if (active) {
+            this.applyBounds();
             this.renderer.render();
             this.dirty = false;
             this.emit('viewchange', this.getView());
+            this.scheduleEndEvents();
         }
     };
 }

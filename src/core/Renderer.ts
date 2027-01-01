@@ -5,9 +5,12 @@ import type { Camera } from './Camera';
 import type { Viewport } from './Viewport';
 
 /**
- * Draw pipeline: background -> debug grid -> tiles.
+ * Draw pipeline: background -> debug grid -> tiles -> vectors -> markers.
  */
 export class Renderer {
+    /** false = nearest-neighbour scaling for pixel-art maps */
+    tileSmoothing = true;
+
     constructor(
         private readonly viewport: Viewport,
         private readonly camera: Camera,
@@ -24,6 +27,7 @@ export class Renderer {
         ctx.fillRect(0, 0, size.width, size.height);
         this.drawGrid();
 
+        ctx.imageSmoothingEnabled = this.tileSmoothing;
         const state = this.camera.getViewState();
 
         if (this.tiles) {

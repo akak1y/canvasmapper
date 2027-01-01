@@ -2,10 +2,10 @@ import type { Size } from '../types';
 import type { TileImage } from '../tiles/TileSource';
 
 /** Load an <img> and resolve when it is ready to draw */
-export function loadImage(url: string): Promise<HTMLImageElement> {
+export function loadImage(url: string, crossOrigin?: string): Promise<HTMLImageElement> {
     return new Promise((resolve, reject) => {
         const image = new Image();
-        image.crossOrigin = 'anonymous';
+        if (crossOrigin) image.crossOrigin = crossOrigin;
         image.onload = () => resolve(image);
         image.onerror = () => reject(new Error(`Image failed to load: ${url}`));
         image.src = url;

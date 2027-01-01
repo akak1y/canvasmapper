@@ -10,6 +10,8 @@ export interface ControlsOptions {
     buttons?: ControlButton[];
     /** false = create buttons without injecting default CSS */
     injectStyles?: boolean;
+    /** HTML string shown in the attribution corner (dev-provided, trusted) */
+    attribution?: string;
 }
 
 /**
@@ -30,6 +32,7 @@ const BUTTONS: Record<ControlButton, { label: string; className: string; text?: 
 
 export class Controls {
     private readonly root: HTMLDivElement;
+    private readonly attr: HTMLDivElement | null = null;
 
     constructor(engine: MapEngine, container: HTMLElement, options: ControlsOptions = {}) {
         if (options.injectStyles !== false) injectDefaultStyles();
@@ -39,8 +42,9 @@ export class Controls {
             container.style.position = 'relative';
         }
 
+        const position = options.position ?? 'topright';
         this.root = document.createElement('div');
-        this.root.className = `cm-controls cm-controls--${options.position ?? 'topright'}`;
+        this.root.className = `cm-controls cm-controls--${position}`;
 
         for (const name of options.buttons ?? ['in', 'out', 'reset']) {
             const meta = BUTTONS[name];
@@ -59,9 +63,18 @@ export class Controls {
         }
 
         container.appendChild(this.root);
+
+        if (options.attribution) {
+            this.attr = document.createElement('div');
+            // keep the attribution out of the controls corner
+            this.attr.className = 'cm-attribution' + (position === 'bottomright' ? ' cm-attribution--left' : '');
+            this.attr.innerHTML = options.attribution;
+            container.appendChild(this.attr);
+        }
     }
 
     destroy(): void {
         this.root.remove();
+        this.attr?.remove();
     }
 }

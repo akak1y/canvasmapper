@@ -12,28 +12,48 @@
                 width: 100vw;
                 height: 100vh;
             }
-            .log {
+            /* Top-left flow column: the click log wraps and never slides under
+               the attribution chip or the controls corner */
+            .panel {
                 position: fixed;
+                top: 12px;
                 left: 12px;
-                bottom: 12px;
+                z-index: 20;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 8px;
+                max-width: min(420px, calc(100vw - 96px));
+                pointer-events: none;
+            }
+            .log {
                 padding: 8px 12px;
                 background: rgba(15, 20, 32, 0.82);
                 color: #7fd1ff;
                 border-radius: 10px;
-                font: 12px monospace;
+                font: 12px/1.6 monospace;
+                white-space: pre-wrap;
+                word-break: break-word;
+                max-width: 100%;
             }
         </style>
     </head>
     <body>
         <div id="map"></div>
-        <div class="log" id="log">click a shape…</div>
+        <div class="panel">
+            <div class="log" id="log">click a shape… (keys: arrows, +/-, Home)</div>
+        </div>
         <script type="module">
             import { MapEngine, UrlTileSource, lonLatToWorld } from '../src/index';
 
             const map = new MapEngine(document.getElementById('map'), {
                 minZoom: 2,
                 maxZoom: 18,
-                source: new UrlTileSource({ urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' }),
+                source: new UrlTileSource({
+                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                    crossOrigin: 'anonymous',
+                    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                }),
                 controls: { position: 'topright' },
             });
             map.setView({ ...lonLatToWorld(2.352, 48.857), zoom: 11 });
@@ -61,17 +81,12 @@
             vectors.addCircle(
                 lonLatToWorld(2.352, 48.857),
                 mToWorld(3000, 48.857),
-                {
-                    strokeColor: '#ef476f',
-                    strokeWidth: 2,
-                    fillColor: '#ef476f',
-                    fillOpacity: 0.08,
-                },
+                { strokeColor: '#ef476f', strokeWidth: 2, fillColor: '#ef476f', fillOpacity: 0.08 },
                 { name: '3km radius' }
             );
 
             map.on('vector:click', ({ shape }) => {
-                document.getElementById('log').textContent = 'clicked: ' + JSON.stringify(shape.data ?? shape.kind);
+                document.getElementById('log').textContent = 'vector:click ' + JSON.stringify(shape.data ?? shape.kind);
             });
         </script>
     </body>

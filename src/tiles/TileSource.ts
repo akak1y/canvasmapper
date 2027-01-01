@@ -22,4 +22,6 @@ export interface TileSource {
     getGridSize?(z: number): { cols: number; rows: number };
     /** optional cheap pre-filter (demos, tools) */
     hasTile?(coord: TileCoord): boolean;
+    /** HTML attribution string required by the tile provider license */
+    readonly attribution?: string;
 }
