@@ -24,3 +24,8 @@ jobs:
 
       - name: Tests
         run: npm run test:run
+
+      - name: Size budget
+        run: npm run size
+        env:
+          SIZE_BUDGET_KB: '19'
