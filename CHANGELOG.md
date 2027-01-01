@@ -97,3 +97,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `addGeoJSON()` for LineString / MultiLineString / Polygon / MultiPolygon (lon/lat input, holes ignored in v1)
 - `lonLatToWorld()` / `worldToLonLat()` Web Mercator helpers
 - Vector demo page and hub card
+
+## [1.2.0] - 2027-01-01
+
+### Added
+
+- `maxBounds` option: the viewport can never leave a world rectangle; oversized views center on the bounds
+- Debounced `moveend` / `zoomend` events (150 ms settle) for data-fetching integrations
+- Keyboard navigation: arrows pan (Shift = fast), +/- zoom, Home resets; canvas is focusable
+- Attribution control rendered from `source.attribution` (or `options.attribution`), themable via `--cm-attr-*`
+- `map.snapshot()`: PNG data URL of the current frame; null + warning when tiles taint the canvas
+- `tileSmoothing: false` for crisp pixel-art maps
+- `UrlTileSource.crossOrigin` for CORS-enabled tile servers
+
+### Changed
+
+- `prefers-reduced-motion` disables smooth zoom and inertia
+- CI size budget raised 16 -> 18 kB gzip (vector layer + quality-of-life features)
